@@ -4,20 +4,65 @@ Run:  python app.py
 Open: http://127.0.0.1:5000
 """
 
+import hmac
+import os
+from datetime import date
 from functools import lru_cache
 
-from flask import Flask, jsonify, request
+from flask import Flask, Response, jsonify, request
 
-from youtube_ai_summary import ai_summary, build_prompt, load_api_key
+from youtube_ai_summary import MODEL, ai_summary, build_prompt, load_api_key
 from youtube_summary import get_transcript, get_video_id, summarise
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 500_000  # reject very large requests
+
+
+@app.before_request
+def check_password():
+    """Online, set APP_PASSWORD so strangers cannot use your AI limit."""
+    password = os.environ.get("APP_PASSWORD")
+    if not password:
+        return None
+    auth = request.authorization
+    given = (auth.password or "") if auth else ""
+    if hmac.compare_digest(given.encode(), password.encode()):
+        return None
+    return Response("Password needed", 401, {"WWW-Authenticate": 'Basic realm="Summary"'})
 
 
 @lru_cache(maxsize=20)
 def cached_transcript(video_id):
     """Keep captions in memory so the same video is not downloaded twice."""
     return get_transcript(video_id)
+
+
+usage = {"day": None, "count": 0}
+
+
+def under_daily_limit():
+    """Stop visitors from using up the whole AI limit in one day."""
+    if usage["day"] != date.today():
+        usage.update(day=date.today(), count=0)
+    usage["count"] += 1
+    return usage["count"] <= int(os.environ.get("DAILY_LIMIT", "50"))
+
+
+def video_summary(video_id, add_tamil, api_key):
+    """Let Gemini watch the public video when captions cannot be downloaded."""
+    from google import genai
+
+    tamil = " Then add a short explanation in simple Tamil." if add_tamil else ""
+    prompt = ("Summarise this video in simple English: a 5-line summary, "
+              "key points as bullets, and 3 things to remember." + tamil)
+    interaction = genai.Client(api_key=api_key).interactions.create(
+        model=MODEL,
+        input=[
+            {"type": "text", "text": prompt},
+            {"type": "video", "uri": "https://www.youtube.com/watch?v=" + video_id},
+        ],
+    )
+    return interaction.output_text
 
 
 def fail(message):
@@ -29,12 +74,15 @@ def transcript_step():
     """Step 1: check the link and download the captions."""
     try:
         video_id = get_video_id(request.get_json().get("url", ""))
-        words = len(cached_transcript(video_id).split())
     except ValueError as error:
         return fail(str(error))
+    try:
+        words = len(cached_transcript(video_id).split())
     except Exception as error:
         print(error)
-        return fail(f"Could not get captions ({type(error).__name__}).")
+        if request.get_json().get("mode") != "ai":
+            return fail("Captions are not available. Choose AI summary.")
+        words = 0  # Gemini will read the video itself
     return jsonify(video_id=video_id, words=words)
 
 
@@ -43,7 +91,17 @@ def summary_step():
     """Step 2: write the summary."""
     data = request.get_json()
     try:
-        transcript = cached_transcript(get_video_id(data.get("url", "")))
+        transcript = data.get("transcript", "").strip()  # pasted by the user
+        video_id = None
+        if not transcript:
+            video_id = get_video_id(data.get("url", ""))
+            try:
+                transcript = cached_transcript(video_id)
+            except Exception as error:
+                print(error)
+                if data.get("mode") == "basic":
+                    return fail("Captions are not available. Choose AI summary.")
+
         if data.get("mode") == "basic":
             sentences, keywords = summarise(transcript)
             text = "\n".join("- " + s for s in sentences)
@@ -52,8 +110,14 @@ def summary_step():
         api_key = load_api_key()
         if not api_key:
             return fail("No API key. Paste your key into api_key.txt and save it.")
-        prompt = build_prompt(transcript, bool(data.get("tamil")))
-        return jsonify(summary=ai_summary(prompt, api_key), keywords=[])
+        if not under_daily_limit():
+            return fail("Today's limit is reached. Please try tomorrow.")
+        add_tamil = bool(data.get("tamil"))
+        if transcript:
+            text = ai_summary(build_prompt(transcript, add_tamil), api_key)
+        else:
+            text = video_summary(video_id, add_tamil, api_key)
+        return jsonify(summary=text, keywords=[])
     except Exception as error:
         print(error)  # full message appears in the terminal
         return fail(f"Summary failed ({type(error).__name__}). Check the terminal.")
@@ -89,6 +153,9 @@ PAGE = r"""<!doctype html>
            background: var(--card); color: var(--text); cursor: pointer; font-size: 15px; }
   button.primary, button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
   button:disabled { opacity: .5; cursor: wait; }
+  textarea { width: 100%; margin-top: 8px; padding: 10px; background: var(--bg);
+             color: var(--text); border: 1px solid var(--line); border-radius: 8px; }
+  summary { cursor: pointer; margin-top: 8px; }
   iframe { width: 100%; aspect-ratio: 16/9; border: 0; border-radius: 8px; }
   .step { opacity: .4; margin: 6px 0; }
   .step.active { opacity: 1; font-weight: 600; }
@@ -109,7 +176,7 @@ PAGE = r"""<!doctype html>
 
   <form class="card" id="form">
     <div class="row">
-      <input type="url" id="url" required placeholder="Paste a YouTube link">
+      <input type="url" id="url" placeholder="Paste a YouTube link">
       <button type="button" id="paste">Paste</button>
     </div>
     <p class="row">
@@ -117,7 +184,11 @@ PAGE = r"""<!doctype html>
       <button type="button" class="mode" data-mode="basic">Basic summary</button>
       <label id="tamilBox"><input type="checkbox" id="tamil"> Add Tamil</label>
     </p>
-    <button class="primary" id="go">Summarise</button>
+    <details>
+      <summary>Captions not working? Paste the transcript here</summary>
+      <textarea id="transcript" rows="6" placeholder="YouTube: open the description, click Show transcript, copy and paste"></textarea>
+    </details>
+    <p><button class="primary" id="go">Summarise</button></p>
   </form>
 
   <div class="card" id="preview" hidden><iframe id="video" allowfullscreen title="Video"></iframe></div>
@@ -199,7 +270,13 @@ function show(text) {
 $("form").onsubmit = async event => {
   event.preventDefault();
   const url = $("url").value.trim();
-  const body = { url, mode, tamil: $("tamil").checked };
+  const transcript = $("transcript").value.trim();
+  const body = { url, mode, tamil: $("tamil").checked, transcript };
+  if (!url && !transcript) {
+    $("error").textContent = "Paste a YouTube link or a transcript.";
+    $("error").hidden = false;
+    return;
+  }
   speechSynthesis.cancel();
   $("error").hidden = $("result").hidden = $("preview").hidden = true;
   $("progress").hidden = false;
@@ -210,11 +287,18 @@ $("form").onsubmit = async event => {
     $("time").textContent = Math.round((Date.now() - start) / 1000) + " seconds", 500);
 
   try {
-    const info = await post("/api/transcript", body);
-    $("video").src = "https://www.youtube-nocookie.com/embed/" + info.video_id;
-    $("preview").hidden = false;
+    let info = null;
+    if (!transcript) {
+      info = await post("/api/transcript", body);
+      $("video").src = "https://www.youtube-nocookie.com/embed/" + info.video_id;
+      $("preview").hidden = false;
+      $("s1").textContent = info.words
+        ? "Getting captions (" + info.words + " words)"
+        : "No captions, AI will watch the video (slower)";
+    } else {
+      $("s1").textContent = "Using your transcript";
+    }
     setStep("s1", "done"); setStep("s2", "active");
-    $("s1").textContent = "Getting captions (" + info.words + " words)";
 
     const data = await post("/api/summary", body);
     setStep("s2", "done");
@@ -228,7 +312,7 @@ $("form").onsubmit = async event => {
       $("keywords").appendChild(chip);
     }
     $("result").hidden = false;
-    addHistory(url, info.video_id);
+    if (info) addHistory(url, info.video_id);
   } catch (error) {
     $("error").textContent = error.message;
     $("error").hidden = false;
@@ -281,4 +365,6 @@ $("bigger").onclick = () => {
 
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000)
+    # Hosting services give a PORT number. On your computer it stays private.
+    port = os.environ.get("PORT")
+    app.run(host="0.0.0.0" if port else "127.0.0.1", port=int(port or 5000))
