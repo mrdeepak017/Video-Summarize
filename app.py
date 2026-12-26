@@ -53,9 +53,15 @@ def video_summary(video_id, add_tamil, api_key):
     from google import genai
 
     tamil = " Then add a short explanation in simple Tamil." if add_tamil else ""
-    prompt = ("Summarise this video in simple English: a 5-line summary, "
-              "key points as bullets, and 3 things to remember." + tamil)
-    client = genai.Client(api_key=api_key)
+    prompt = ("Summarise this video in simple English. Use only what is in the video.\n"
+              "Write the answer in this format:\n"
+              '## Overview\n'
+              '2 or 3 lines about what the video is about.\n'
+              '## Important points\n'
+              '6 to 10 bullets in the order of the video. Start each with a short **title**, then explain it in 1 or 2 sentences. For a very short video, give fewer.\n'
+              '## Key takeaways\n'
+              'The 3 most important things to remember.\n' + tamil)
+    client = genai.Client(api_key=api_key)  # keep it open during the request
     interaction = client.interactions.create(
         model=MODEL,
         input=[
