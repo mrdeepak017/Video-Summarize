@@ -11,7 +11,7 @@ import os
 
 from youtube_summary import get_video_id, get_transcript
 
-MODEL = "gemini-3.8-flash"
+MODEL = "gemini-3.5-flash-lite"
 KEY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "api_key.txt")
 PLACEHOLDER = "PASTE_YOUR_KEY_HERE"
 
