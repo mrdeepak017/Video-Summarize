@@ -55,7 +55,8 @@ def video_summary(video_id, add_tamil, api_key):
     tamil = " Then add a short explanation in simple Tamil." if add_tamil else ""
     prompt = ("Summarise this video in simple English: a 5-line summary, "
               "key points as bullets, and 3 things to remember." + tamil)
-    interaction = genai.Client(api_key=api_key).interactions.create(
+    client = genai.Client(api_key=api_key)
+    interaction = client.interactions.create(
         model=MODEL,
         input=[
             {"type": "text", "text": prompt},
