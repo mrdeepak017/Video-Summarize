@@ -73,25 +73,17 @@ Reply with JSON only, in exactly this shape:
 }
 Give 5 to 8 points, 3 real-life examples, 3 to 5 mind map branches with 2 or 3 items each.
 "scene" is a small 3D model that shows one main idea, built from 3 to 10 objects.
+Make the scene fit the topic. For example: physics shows the setup (bodies, pulleys,
+planets, circuit); chemistry shows atoms as spheres with links as bonds; data structures
+show labelled values, with links for trees, graphs and linked lists.
 "links" joins two objects by their position in the list (starting at 0); use [] if not needed.
 shape is one of: box, sphere, cylinder, cone, torus. x is -6 to 6, y is 0 to 5,
 z is -4 to 4, size is 0.5 to 2. Do not let objects overlap."""
 
 
-SUBJECT_HINTS = {
-    "physics": "Physics: the scene shows the setup, such as bodies, pulleys, planets or a circuit.",
-    "chemistry": "Chemistry: the scene shows atoms as spheres and uses links as bonds.",
-    "dsa": "Data structures and algorithms: the scene shows the data structure. Label each "
-           "object with its value and use links between tree, graph or linked list nodes. "
-           "In an array put boxes side by side; in a stack put them on top of each other.",
-}
-
-
 def lesson_prompt(options):
-    """Add the subject and the features the user ticked."""
+    """Adjust the prompt to the features the user ticked."""
     prompt = LESSON_PROMPT
-    if options["subject"] in SUBJECT_HINTS:
-        prompt += "\n" + SUBJECT_HINTS[options["subject"]]
     if not options["tamil"]:
         prompt += '\nThe user does not want Tamil: use "" or [] for every Tamil field.'
     if not options["mindmap"]:
@@ -105,7 +97,6 @@ def lesson_prompt(options):
 
 def read_options(data):
     options = {k: bool(data.get(k)) for k in ("tamil", "mindmap", "examples", "scene")}
-    options["subject"] = str(data.get("subject", "general"))
     return options
 
 
@@ -266,114 +257,137 @@ PAGE = r"""<!doctype html>
 "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
 "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Video Learning</title>
+<title>Mind AI</title>
 <style>
-  :root { --bg:#f6f4ff; --card:#fff; --text:#1e1b33; --soft:#6b6785; --line:#e4e0f5;
-          --accent:#5b3df5; --accent2:#ff6b6b; }
-  body.dark { --bg:#100e1c; --card:#1a1730; --text:#eeecfb; --soft:#a5a0c4; --line:#332e55;
-          --accent:#8b74ff; }
+  :root { --bg:#07080d; --card:#10121b; --text:#eef0f7; --soft:#8d93a8; --line:#222638;
+          --a:#22d3ee; --b:#a78bfa; --mono: ui-monospace, "Cascadia Code", Consolas, monospace; }
+  body.light { --bg:#f7f8fc; --card:#fff; --text:#141725; --soft:#596079; --line:#e1e4ef;
+          --a:#0e7490; --b:#6d28d9; }
   * { box-sizing: border-box; }
-  body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--text);
-         margin: 0; padding: 0 14px 40px; }
-  main { max-width: 760px; margin: auto; }
-  header { display: flex; justify-content: space-between; align-items: center; padding: 14px 0; }
-  .brand { font-weight: 800; font-size: 18px; }
-  .hero { background: linear-gradient(135deg, #5b3df5, #b147d9 60%, #ff6b6b); color: #fff;
-          border-radius: 24px; padding: 30px 22px 56px; }
-  .hero h1 { margin: 0 0 8px; font-size: clamp(26px, 6vw, 40px); line-height: 1.15; }
-  .hero p { margin: 0; opacity: .92; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 20px;
-          padding: 20px; margin-top: 16px; box-shadow: 0 8px 24px rgba(40,20,100,.07); }
-  #form { margin: -34px 10px 0; position: relative; }
+  html { scroll-behavior: smooth; }
+  body { font-family: system-ui, sans-serif; color: var(--text); margin: 0; padding: 0 16px 48px;
+         background-color: var(--bg);
+         background-image: radial-gradient(ellipse 70% 40% at 50% 0, rgba(124,92,255,.22), transparent),
+           linear-gradient(var(--line) 1px, transparent 1px),
+           linear-gradient(90deg, var(--line) 1px, transparent 1px);
+         background-size: 100% 100%, 56px 56px, 56px 56px; background-attachment: fixed; }
+  main { max-width: 880px; margin: auto; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+           padding: 16px 0; }
+  .brand { font: 800 20px var(--mono); }
+  .brand b, .grad { background: linear-gradient(90deg, var(--a), var(--b)); color: transparent;
+           -webkit-background-clip: text; background-clip: text; }
+  nav { display: flex; gap: 16px; align-items: center; }
+  nav a { color: var(--soft); text-decoration: none; font-size: 14px; }
+  .hero { text-align: center; padding: 36px 0 24px; }
+  .hero h1 { font-size: clamp(32px, 8vw, 58px); line-height: 1.08; margin: 0 0 14px;
+             letter-spacing: -.02em; }
+  .hero p { color: var(--soft); margin: 0 auto; max-width: 520px; line-height: 1.6; }
+  .cursor { display: inline-block; width: .5ch; height: .9em; background: var(--a);
+            margin-left: 6px; vertical-align: -.08em; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+          padding: 20px; margin-top: 16px; }
+  #form { box-shadow: 0 0 60px rgba(124,92,255,.18); }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  input[type=url] { flex: 1; min-width: 180px; padding: 14px 16px; font-size: 16px;
-          background: var(--bg); color: var(--text); border: 2px solid var(--line);
-          border-radius: 14px; }
-  input:focus, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
-  h4 { margin: 18px 0 8px; font-size: 13px; color: var(--soft); }
-  button { padding: 10px 16px; border-radius: 30px; border: 1px solid var(--line);
-           background: var(--card); color: var(--text); cursor: pointer; font-size: 15px; }
-  button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-  #go { width: 100%; margin-top: 18px; padding: 15px; font-size: 17px; font-weight: 700;
-        border: 0; border-radius: 14px; color: #fff;
-        background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+  .bar { display: flex; gap: 8px; align-items: center; background: var(--bg);
+         border: 1px solid var(--line); border-radius: 12px; padding: 6px 6px 6px 14px; }
+  .bar:focus-within { border-color: var(--a); }
+  .bar > span { font-family: var(--mono); color: var(--a); }
+  input[type=url] { flex: 1; min-width: 0; padding: 10px 4px; font: 16px var(--mono);
+          background: transparent; color: var(--text); border: 0; }
+  button { padding: 9px 14px; border-radius: 10px; border: 1px solid var(--line);
+           background: var(--card); color: var(--text); cursor: pointer; font-size: 14px; }
+  button:hover { border-color: var(--a); }
+  button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--a); }
+  button.on { border-color: var(--a); background: rgba(34,211,238,.14); }
+  #go { width: 100%; margin-top: 16px; padding: 15px; font-size: 16px; font-weight: 700;
+        border: 0; color: #fff; background: linear-gradient(90deg, #0e7490, #6d28d9); }
   button:disabled { opacity: .55; cursor: wait; }
-  .pill { position: relative; cursor: pointer; }
-  .pill input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0;
+  h4 { margin: 18px 0 8px; font: 600 12px var(--mono); color: var(--soft); }
+  .bento { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .tile { position: relative; cursor: pointer; }
+  .tile input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0;
                 opacity: 0; cursor: pointer; }
-  .pill span { display: block; padding: 10px 16px; border-radius: 30px; border: 1px dashed var(--line); }
-  .pill input:checked + span { border: 1px solid var(--accent); background: rgba(91,61,245,.14); }
-  .pill input:checked + span::after { content: " ✓"; }
-  .pill input:focus-visible + span { outline: 3px solid var(--accent); }
+  .tile div { height: 100%; border: 1px solid var(--line); border-radius: 14px; padding: 14px;
+              transition: transform .2s, border-color .2s; }
+  .tile:hover div { transform: translateY(-3px); border-color: var(--b); }
+  .tile input:checked + div { border-color: var(--a);
+        background: linear-gradient(145deg, rgba(34,211,238,.16), rgba(167,139,250,.14)); }
+  .tile input:focus-visible + div { outline: 2px solid var(--a); }
+  .tile i { font-style: normal; font-size: 26px; }
+  .tile strong { display: block; margin: 8px 0 4px; font-size: 14px; }
+  .tile small { color: var(--soft); }
   textarea { width: 100%; margin-top: 8px; padding: 10px; background: var(--bg);
              color: var(--text); border: 1px solid var(--line); border-radius: 12px; }
-  summary { cursor: pointer; margin-top: 14px; color: var(--soft); }
-  #progress { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  summary { cursor: pointer; margin-top: 14px; color: var(--soft); font-size: 14px; }
+  #progress { display: flex; gap: 16px; flex-wrap: wrap; font-family: var(--mono); font-size: 14px; }
   .step { opacity: .4; }
-  .step.active { opacity: 1; font-weight: 700; animation: pulse 1.2s infinite; }
+  .step.active { opacity: 1; color: var(--a); animation: blink 1.2s infinite; }
   .step.done { opacity: 1; }
-  .step.done::after { content: " ✓"; color: #1a9d55; }
-  @keyframes pulse { 50% { opacity: .45; } }
-  .tabs { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 14px; }
+  .step.done::after { content: " ✓"; color: #22c55e; }
+  .tabs { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 14px;
+          border-bottom: 1px solid var(--line); padding-bottom: 12px; }
   .tab { white-space: nowrap; }
   #output { line-height: 1.75; }
-  .item { margin: 10px 0; padding: 12px 14px; border-left: 4px solid var(--accent);
-          background: var(--bg); border-radius: 0 12px 12px 0; }
-  #cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
-  .flip { min-height: 150px; border-radius: 16px; text-align: left; line-height: 1.6; }
-  .flip .back, .flip.open .front { display: none; }
-  .flip.open .back { display: block; }
-  .flip .front { font-weight: 700; text-align: center; font-size: 18px; }
+  .item { margin: 10px 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px;
+          border-left: 3px solid var(--a); }
   #map { overflow-x: auto; }
   #map svg { display: block; }
-  #scene { height: 360px; touch-action: none; }
+  #scene { height: 380px; touch-action: none; }
   #scene canvas { display: block; border-radius: 12px; }
   body[data-lang="en"] .ta, body[data-lang="ta"] .en { display: none; }
   .chip { border: 1px solid var(--line); border-radius: 20px; padding: 4px 12px; font-size: 14px; }
-  .error { color: var(--accent2); font-weight: 600; }
+  .error { color: #f87171; }
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 36px; }
+  .steps .card { margin: 0; }
+  .steps b { font: 700 22px var(--mono); color: var(--b); }
+  .steps p { margin: 6px 0 0; color: var(--soft); font-size: 14px; }
+  footer { text-align: center; color: var(--soft); font-size: 13px; margin-top: 32px; }
   [hidden] { display: none !important; }
-  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  @media (max-width: 640px) { .bento { grid-template-columns: 1fr 1fr; }
+    .steps { grid-template-columns: 1fr; } nav a { display: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 </style>
 </head>
 <body>
 <main>
   <header>
-    <span class="brand">🎓 VidLearn</span>
-    <button id="theme">Dark mode</button>
+    <span class="brand">&gt;_ <b>Mind AI</b></span>
+    <nav>
+      <a href="#form">Start</a>
+      <a href="#how">How it works</a>
+      <button id="theme">Light mode</button>
+    </nav>
   </header>
 
   <section class="hero">
-    <h1>Turn any video into a lesson</h1>
-    <p>Easy English and Tamil · எளிய தமிழில் கற்றுக்கொள்ளுங்கள்</p>
+    <h1>Watch less.<br><span class="grad">Understand more.</span><span class="cursor"></span></h1>
+    <p>Paste a YouTube link. Mind AI explains it in easy English and Tamil.<br>
+       ஒரு வீடியோ இணைப்பை ஒட்டுங்கள், எளிதாகக் கற்றுக்கொள்ளுங்கள்.</p>
   </section>
 
   <form class="card" id="form">
-    <div class="row">
-      <input type="url" id="url" placeholder="Paste a YouTube link" aria-label="YouTube link">
-      <button type="button" id="paste">📋 Paste</button>
+    <div class="bar">
+      <span>$</span>
+      <input type="url" id="url" placeholder="paste a YouTube link" aria-label="YouTube link">
+      <button type="button" id="paste">Paste</button>
     </div>
 
-    <h4>Type</h4>
+    <h4>// MODE</h4>
     <div class="row">
       <button type="button" class="mode on" data-mode="ai">✨ Full lesson</button>
       <button type="button" class="mode" data-mode="basic">⚡ Basic summary</button>
     </div>
 
     <div id="features">
-      <h4>Subject</h4>
-      <input type="hidden" id="subject" value="general">
-      <div class="row">
-        <button type="button" class="subject on" data-subject="general">📚 General</button>
-        <button type="button" class="subject" data-subject="physics">🚀 Physics</button>
-        <button type="button" class="subject" data-subject="chemistry">🧪 Chemistry</button>
-        <button type="button" class="subject" data-subject="dsa">🌳 DSA</button>
-      </div>
-      <h4>Add to my lesson</h4>
-      <div class="row">
-        <label class="pill"><input type="checkbox" id="tamil" checked><span>தமிழ் Tamil</span></label>
-        <label class="pill"><input type="checkbox" id="mindmap"><span>🧠 Mind map</span></label>
-        <label class="pill"><input type="checkbox" id="examples"><span>🏠 Real-life examples</span></label>
-        <label class="pill"><input type="checkbox" id="scene3d"><span>🧊 3D example</span></label>
+      <h4>// ADD TO MY LESSON</h4>
+      <div class="bento">
+        <label class="tile"><input type="checkbox" id="tamil" checked><div><i>🗣️</i><strong>Tamil</strong><small>எளிய விளக்கம்</small></div></label>
+        <label class="tile"><input type="checkbox" id="mindmap" checked><div><i>🧠</i><strong>Mind map</strong><small>See how ideas connect</small></div></label>
+        <label class="tile"><input type="checkbox" id="examples" checked><div><i>🏠</i><strong>Real-life examples</strong><small>From everyday things</small></div></label>
+        <label class="tile"><input type="checkbox" id="scene3d" checked><div><i>🧊</i><strong>3D example</strong><small>Turn and zoom a model</small></div></label>
       </div>
     </div>
 
@@ -381,7 +395,7 @@ PAGE = r"""<!doctype html>
       <summary>Captions not working? Paste the transcript here</summary>
       <textarea id="transcript" rows="6" placeholder="YouTube: open the description, click Show transcript, copy and paste"></textarea>
     </details>
-    <button id="go">Create my lesson →</button>
+    <button id="go">Run Mind AI →</button>
   </form>
 
   <div class="card" id="progress" hidden aria-live="polite">
@@ -395,9 +409,8 @@ PAGE = r"""<!doctype html>
   <div class="card" id="result" hidden>
     <div class="tabs">
       <button class="tab" data-tab="lesson">📖 Lesson</button>
-      <button class="tab" data-tab="practice">🃏 Flip cards</button>
       <button class="tab" data-tab="mapBox">🧠 Mind map</button>
-      <button class="tab" data-tab="sceneBox">🧊 3D</button>
+      <button class="tab" data-tab="sceneBox">🧊 3D example</button>
     </div>
 
     <section class="panel" id="lesson">
@@ -416,7 +429,6 @@ PAGE = r"""<!doctype html>
     </div>
 
     <section class="panel" id="words"><div id="output"></div><p class="row" id="keywords"></p></section>
-    <section class="panel" id="practice"><p>Guess the meaning, then tap the card to check.</p><div id="cards"></div></section>
     <section class="panel" id="mapBox"><h2>Mind map / மன வரைபடம்</h2><div id="map"></div></section>
     <section class="panel" id="sceneBox">
       <h2 id="sceneTitle">3D example</h2>
@@ -427,6 +439,13 @@ PAGE = r"""<!doctype html>
   </div>
 
   <div class="card" id="historyBox" hidden><b>Recent videos</b><div id="history" class="row"></div></div>
+
+  <div class="steps" id="how">
+    <div class="card"><b>01</b><p>Paste any public YouTube link.</p></div>
+    <div class="card"><b>02</b><p>Choose what you want in your lesson.</p></div>
+    <div class="card"><b>03</b><p>Read, listen and explore it in 3D.</p></div>
+  </div>
+  <footer>Mind AI can make mistakes. Check important facts with the video.</footer>
 </main>
 
 <script>
@@ -435,38 +454,20 @@ let mode = "ai", lesson = null, plain = null, size = 16, recent = [], stopScene 
 document.body.dataset.lang = "both";
 
 $("theme").onclick = () => {
-  const dark = document.body.classList.toggle("dark");
-  $("theme").textContent = dark ? "Light mode" : "Dark mode";
+  const light = document.body.classList.toggle("light");
+  $("theme").textContent = light ? "Dark mode" : "Light mode";
 };
-
-// 3D is useful for these subjects, so tick it automatically
-document.querySelectorAll(".subject").forEach(button => button.onclick = () => {
-  $("subject").value = button.dataset.subject;
-  document.querySelectorAll(".subject").forEach(b => b.classList.toggle("on", b === button));
-  $("scene3d").checked = button.dataset.subject !== "general";
-});
 
 let pendingScene = null;
 function openTab(name) {
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.tab === name));
-  for (const id of ["lesson", "words", "practice", "mapBox", "sceneBox"])
+  for (const id of ["lesson", "words", "mapBox", "sceneBox"])
     $(id).hidden = !(id === name || (id === "words" && name === "lesson"));
   // Draw 3D only when its tab is visible, so it gets the right size
   if (name === "sceneBox" && pendingScene) { drawScene(pendingScene); pendingScene = null; }
 }
 document.querySelectorAll(".tab").forEach(t => t.onclick = () => openTab(t.dataset.tab));
 const tabButton = name => document.querySelector(`[data-tab="${name}"]`);
-
-function makeCards(points) {
-  for (const point of points) {
-    const card = add($("cards"), "button", "", "flip");
-    add(card, "div", point.title, "front");
-    const back = add(card, "div", "", "back");
-    add(back, "div", point.english, "en");
-    add(back, "div", point.tamil, "ta");
-    card.onclick = () => card.classList.toggle("open");
-  }
-}
 
 $("paste").onclick = async () => {
   try { $("url").value = await navigator.clipboard.readText(); }
@@ -672,8 +673,7 @@ $("form").onsubmit = async event => {
   event.preventDefault();
   const url = $("url").value.trim();
   const transcript = $("transcript").value.trim();
-  const body = { url, mode, transcript, subject: $("subject").value,
-    tamil: $("tamil").checked, mindmap: $("mindmap").checked,
+  const body = { url, mode, transcript, tamil: $("tamil").checked, mindmap: $("mindmap").checked,
     examples: $("examples").checked, scene: $("scene3d").checked };
   if (!url && !transcript) {
     $("error").textContent = "Paste a YouTube link or a transcript.";
@@ -682,7 +682,7 @@ $("form").onsubmit = async event => {
   }
   speechSynthesis.cancel();
   stopScene(); stopScene = () => {};
-  for (const id of ["output", "keywords", "cards", "map", "scene", "sceneText"]) $(id).textContent = "";
+  for (const id of ["output", "keywords", "map", "scene", "sceneText"]) $(id).textContent = "";
   lesson = null;
   pendingScene = null;
   $("error").hidden = $("result").hidden = true;
@@ -709,12 +709,10 @@ $("form").onsubmit = async event => {
     setStep("s2", "done");
     $("result").hidden = false;
     $("langs").hidden = !data.lesson || !data.lesson.tamil.length;
-    for (const name of ["practice", "mapBox", "sceneBox"]) tabButton(name).hidden = true;
+    for (const name of ["mapBox", "sceneBox"]) tabButton(name).hidden = true;
     if (data.lesson) {
       lesson = data.lesson;
       showLesson(lesson);
-      makeCards(lesson.points);
-      tabButton("practice").hidden = !lesson.points.length;
       tabButton("mapBox").hidden = !drawMap(lesson.mindmap);
       const scene = lesson.scene;
       if (scene.objects.length) {
