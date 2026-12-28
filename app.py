@@ -15,9 +15,11 @@ from datetime import date
 
 from flask import Flask, Response, jsonify, request
 
-from youtube_ai_summary import MODEL, load_api_key
+from youtube_ai_summary import load_api_key
 from youtube_summary import get_video_id
 
+MODEL = "gemini-3.5-flash-lite"  # the faster model
+YOUTUBE_FPS = 0.2  # look at 1 picture every 5 seconds; sound is still heard in full
 MAX_VIDEO_MB = 100
 INSTAGRAM_LINK = re.compile(
     r"(?:https?://)?(?:www\.)?instagram\.com/(?:[\w.]+/)?(?:reel|reels|p|tv)/([\w-]+)/?(?:\?.*)?")
@@ -150,7 +152,8 @@ def ask_gemini(api_key, source, options):
             content = f"{prompt}\n\n<transcript>\n{source['transcript']}\n</transcript>"
         elif "youtube" in source:
             url = "https://www.youtube.com/watch?v=" + source["youtube"]
-            content = [{"type": "video", "uri": url, "resolution": "low"},
+            content = [{"type": "video", "uri": url, "resolution": "low",
+                        "processing": {"type": "static", "fps": YOUTUBE_FPS}},
                        {"type": "text", "text": prompt}]
         else:
             uploaded = client.files.upload(file=source["file"])
@@ -163,9 +166,20 @@ def ask_gemini(api_key, source, options):
             content = [{"type": "video", "uri": uploaded.uri, "mime_type": uploaded.mime_type,
                         "resolution": "low"},
                        {"type": "text", "text": prompt}]
-        return client.interactions.create(
-            model=MODEL, input=content,
-            generation_config={"thinking_level": "minimal"}).output_text
+        def send():
+            return client.interactions.create(
+                model=MODEL, input=content,
+                generation_config={"thinking_level": "minimal"}).output_text
+
+        try:
+            return send()
+        except Exception as error:
+            # If Google rejects the frame setting for this video, try once without it
+            if type(error).__name__ != "BadRequestError" or "youtube" not in source:
+                raise
+            print(error)
+            content[0].pop("processing")
+            return send()
     finally:
         if uploaded:  # do not leave the user's video on the server side
             try:
