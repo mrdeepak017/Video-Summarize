@@ -1,6 +1,6 @@
 """Mind AI: timestamped notes with highlighted key moments.
 
-Works with public YouTube links and uploaded videos (for example saved Instagram reels).
+Works with public YouTube links and public Instagram reel or post links.
 Run:  python app.py
 Open: http://127.0.0.1:5000
 """
@@ -8,6 +8,7 @@ Open: http://127.0.0.1:5000
 import hmac
 import json
 import os
+import re
 import tempfile
 import time
 from datetime import date
@@ -17,11 +18,12 @@ from flask import Flask, Response, jsonify, request
 from youtube_ai_summary import MODEL, load_api_key
 from youtube_summary import get_video_id
 
-MAX_UPLOAD_MB = 100
-VIDEO_TYPES = (".mp4", ".mov", ".webm", ".mpeg", ".mpg", ".avi", ".wmv", ".3gp", ".flv")
+MAX_VIDEO_MB = 100
+INSTAGRAM_LINK = re.compile(
+    r"(?:https?://)?(?:www\.)?instagram\.com/(?:[\w.]+/)?(?:reel|reels|p|tv)/([\w-]+)/?(?:\?.*)?")
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = 500_000  # reject very large requests
 
 
 @app.before_request
@@ -76,6 +78,26 @@ def youtube_captions(video_id):
     except Exception as error:
         print(error)
         return ""
+
+
+def download_reel(code, folder):
+    """Fetch a public Instagram video. No login is used, so private posts fail."""
+    import yt_dlp
+
+    settings = {
+        "format": "best[ext=mp4]/best",
+        "outtmpl": os.path.join(folder, "reel.%(ext)s"),
+        "max_filesize": MAX_VIDEO_MB * 1024 * 1024,
+        "noplaylist": True,
+        "quiet": True,
+        "socket_timeout": 30,
+    }
+    with yt_dlp.YoutubeDL(settings) as downloader:
+        downloader.download([f"https://www.instagram.com/reel/{code}/"])
+    files = [f for f in os.listdir(folder) if f.startswith("reel.") and not f.endswith(".part")]
+    if not files:
+        raise RuntimeError("No video was downloaded.")
+    return os.path.join(folder, files[0])
 
 
 def build_prompt(options):
@@ -204,11 +226,6 @@ def fail(message, status=400):
     return jsonify(error=message), status
 
 
-@app.errorhandler(413)
-def too_large(_error):
-    return fail(f"That video is too large. The limit is {MAX_UPLOAD_MB} MB.", 413)
-
-
 @app.post("/api/notes")
 def notes():
     form = request.form
@@ -220,35 +237,42 @@ def notes():
     if not api_key:
         return fail("The AI key is not set on the server.")
 
-    with tempfile.TemporaryDirectory() as folder:
-        video_id = None
-        upload = request.files.get("video")
-        if form.get("source") == "upload":
-            extension = os.path.splitext(upload.filename if upload else "")[1].lower()
-            if extension not in VIDEO_TYPES:
-                return fail("Choose a video file, such as an MP4.")
-            path = os.path.join(folder, "video" + extension)
-            upload.save(path)
-            source = {"file": path}
-        else:
-            url, pasted = form.get("url", "").strip(), form.get("transcript", "").strip()
+    video_id = reel = source = None
+    url, pasted = form.get("url", "").strip(), ""
+    if form.get("source") == "instagram":
+        match = INSTAGRAM_LINK.fullmatch(url)
+        if not match:
+            return fail("Paste an Instagram reel or video post link.")
+        reel = match.group(1)
+    else:
+        pasted = form.get("transcript", "").strip()
+        try:
+            video_id = get_video_id(url) if url else None
+        except ValueError as error:
+            return fail(str(error))
+        if not video_id and not pasted:
+            return fail("Paste a YouTube link first.")
+
+    key = None
+    if video_id or reel:
+        key = (video_id, reel, pasted, tuple(sorted(options.items())))
+        if key in saved_notes:
+            return jsonify(notes=saved_notes[key], video_id=video_id)
+
+    if not reel:
+        transcript = pasted or youtube_captions(video_id)
+        source = {"transcript": transcript} if transcript else {"youtube": video_id}
+    if not under_daily_limit():
+        return fail("Today's limit is reached. Please try again tomorrow.")
+
+    with tempfile.TemporaryDirectory() as folder:  # the video is deleted afterwards
+        if reel:
             try:
-                video_id = get_video_id(url) if url else None
-            except ValueError as error:
-                return fail(str(error))
-            if not video_id and not pasted:
-                return fail("Paste a YouTube link first.")
-            transcript = pasted or youtube_captions(video_id)
-            source = {"transcript": transcript} if transcript else {"youtube": video_id}
-
-        key = None
-        if video_id:
-            key = (video_id, form.get("transcript", "").strip(), tuple(sorted(options.items())))
-            if key in saved_notes:
-                return jsonify(notes=saved_notes[key], video_id=video_id)
-
-        if not under_daily_limit():
-            return fail("Today's limit is reached. Please try again tomorrow.")
+                source = {"file": download_reel(reel, folder)}
+            except Exception as error:
+                print(error)
+                return fail("Instagram did not allow this video to be fetched. It may be "
+                            "private, or Instagram may be blocking this server.")
         try:
             reply = ask_gemini(api_key, source, options)
         except Exception as error:
@@ -308,7 +332,7 @@ PAGE = r"""<!doctype html>
   .switch button { border: 0; background: transparent; }
   .switch button.on { background: var(--surface); box-shadow: 0 1px 3px rgba(20,30,60,.25); }
   label.field { display: block; font-weight: 600; margin: 16px 0 6px; }
-  input[type=url], textarea, select, input[type=file] { width: 100%; padding: 11px 12px;
+  input[type=url], textarea { width: 100%; padding: 11px 12px;
            background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
   .hint { color: var(--soft); font-size: 15px; margin: 8px 0 0; }
   .check { display: flex; gap: 10px; align-items: center; margin-top: 12px; }
@@ -372,7 +396,7 @@ PAGE = r"""<!doctype html>
       <form id="form">
         <div class="switch" role="group" aria-label="Video source">
           <button type="button" class="on" data-source="youtube">YouTube link</button>
-          <button type="button" data-source="upload">Instagram or file</button>
+          <button type="button" data-source="instagram">Instagram link</button>
         </div>
         <div id="fromLink">
           <label class="field" for="url">YouTube link</label>
@@ -382,11 +406,10 @@ PAGE = r"""<!doctype html>
             <textarea id="transcript" rows="5" aria-label="Transcript"></textarea>
           </details>
         </div>
-        <div id="fromFile" hidden>
-          <label class="field" for="video">Video file (up to 100 MB)</label>
-          <input type="file" id="video" accept="video/*">
-          <p class="hint">For Instagram, save the reel to your device, then choose it here.
-             The video is sent to Google's AI, so do not upload private videos.</p>
+        <div id="fromInstagram" hidden>
+          <label class="field" for="reel">Instagram link</label>
+          <input type="url" id="reel" placeholder="https://www.instagram.com/reel/...">
+          <p class="hint">Public videos only. Instagram sometimes blocks this.</p>
         </div>
         <label class="check"><input type="checkbox" id="mindmap"> Add a mind map</label>
         <label class="check"><input type="checkbox" id="examples"> Add real-life examples</label>
@@ -464,7 +487,7 @@ document.querySelectorAll("[data-source]").forEach(button => button.onclick = ()
   source = button.dataset.source;
   document.querySelectorAll("[data-source]").forEach(b => b.classList.toggle("on", b === button));
   $("fromLink").hidden = source !== "youtube";
-  $("fromFile").hidden = source !== "upload";
+  $("fromInstagram").hidden = source !== "instagram";
 });
 
 function openTab(name) {
@@ -624,19 +647,17 @@ function showError(message) {
 
 $("form").onsubmit = async event => {
   event.preventDefault();
-  const file = $("video").files[0];
   if (source === "youtube" && !$("url").value.trim() && !$("transcript").value.trim())
     return showError("Paste a YouTube link first.");
-  if (source === "upload" && !file) return showError("Choose a video file first.");
-  if (source === "upload" && file.size > 100 * 1024 * 1024)
-    return showError("That video is too large. The limit is 100 MB.");
+  if (source === "instagram" && !$("reel").value.trim())
+    return showError("Paste an Instagram link first.");
 
   const body = new FormData();
   body.set("source", source);
   body.set("mindmap", $("mindmap").checked ? "1" : "0");
   body.set("examples", $("examples").checked ? "1" : "0");
   body.set("tamil", $("tamil").checked ? "1" : "0");
-  if (source === "upload") body.set("video", file);
+  if (source === "instagram") body.set("url", $("reel").value.trim());
   else {
     body.set("url", $("url").value.trim());
     body.set("transcript", $("transcript").value.trim());
